@@ -1,0 +1,206 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>Quotation Generator</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"></script>
+<style>
+  body { font-family: Arial, sans-serif; background:#f4f4f4; margin:0; padding:20px; }
+  .wrap { max-width: 900px; margin:auto; }
+  .card { background:#fff; border-radius:10px; padding:20px; margin-bottom:20px; box-shadow:0 2px 8px rgba(0,0,0,.08); }
+  h2 { margin-top:0; }
+  input, select { padding:8px; border:1px solid #ccc; border-radius:6px; width:100%; box-sizing:border-box; margin-bottom:8px; }
+  table { width:100%; border-collapse:collapse; margin-top:10px; }
+  th, td { border-bottom:1px solid #eee; padding:8px; text-align:left; font-size:14px; }
+  th { background:#fafafa; }
+  .row { display:flex; gap:10px; }
+  .row > div { flex:1; }
+  button { background:#1a1a1a; color:#fff; border:none; padding:10px 18px; border-radius:6px; cursor:pointer; font-size:14px; }
+  button.secondary { background:#e0e0e0; color:#111; }
+  button.danger { background:#c0392b; padding:6px 10px; font-size:12px; }
+  .totals { text-align:right; margin-top:12px; font-size:15px; }
+  .totals strong { font-size:18px; }
+  #quotePreview { background:#fff; padding:30px; }
+  #quotePreview h1 { margin:0; font-size:22px; }
+  .muted { color:#777; font-size:13px; }
+  @media print { .no-print { display:none; } body { background:#fff; } }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <!-- ===== BUILDER ===== -->
+  <div class="card no-print">
+    <h2>Build Quotation</h2>
+
+    <div class="row">
+      <div>
+        <label class="muted">Business name</label>
+        <input id="bizName" value="Adaeze Furniture & Interiors">
+      </div>
+      <div>
+        <label class="muted">Phone / WhatsApp</label>
+        <input id="bizPhone" value="+234 800 000 0000">
+      </div>
+    </div>
+
+    <div class="row">
+      <div>
+        <label class="muted">Client name</label>
+        <input id="clientName" placeholder="e.g. Mr. Okafor">
+      </div>
+      <div>
+        <label class="muted">Quote date</label>
+        <input id="quoteDate" type="date">
+      </div>
+      <div>
+        <label class="muted">Currency</label>
+        <input id="currency" value="₦">
+      </div>
+    </div>
+
+    <label class="muted">Product (from your catalogue)</label>
+    <select id="productSelect">
+      <option value="">-- choose a product --</option>
+      <option data-price="85000">3-Seater Fabric Sofa</option>
+      <option data-price="120000">6-Seater Dining Set</option>
+      <option data-price="45000">Queen Bed Frame</option>
+      <option data-price="30000">Office Swivel Chair</option>
+      <option data-price="150000">Wardrobe (3-Door)</option>
+      <option data-price="60000">Coffee Table (Wood)</option>
+    </select>
+
+    <div class="row">
+      <div>
+        <label class="muted">Unit price</label>
+        <input id="unitPrice" type="number" placeholder="0">
+      </div>
+      <div>
+        <label class="muted">Quantity</label>
+        <input id="qty" type="number" value="1" min="1">
+      </div>
+      <div>
+        <label class="muted">Custom item name (optional)</label>
+        <input id="customItem" placeholder="leave blank to use product name">
+      </div>
+    </div>
+
+    <button onclick="addItem()">+ Add item</button>
+    <button class="secondary" onclick="resetQuote()">Reset</button>
+  </div>
+
+  <!-- ===== QUOTE PREVIEW ===== -->
+  <div class="card">
+    <div id="quotePreview">
+      <h1 id="pvBiz"></h1>
+      <div class="muted" id="pvPhone"></div>
+      <hr>
+      <p><strong>Quotation for:</strong> <span id="pvClient"></span><br>
+      <strong>Date:</strong> <span id="pvDate"></span></p>
+
+      <table>
+        <thead>
+          <tr><th>Item</th><th>Qty</th><th>Unit Price</th><th>Total</th><th class="no-print"></th></tr>
+        </thead>
+        <tbody id="itemRows"></tbody>
+      </table>
+
+      <div class="totals">
+        <div>Subtotal: <span id="pvSubtotal">0</span></div>
+        <div>VAT (7.5%): <span id="pvVat">0</span></div>
+        <div><strong>Grand Total: <span id="pvGrand">0</span></strong></div>
+      </div>
+
+      <p class="muted" style="margin-top:24px;">
+        Valid for 14 days. 50% deposit required to confirm order.
+        Delivery within Lagos: included. Outside Lagos: quoted separately.
+      </p>
+    </div>
+
+    <div class="no-print" style="margin-top:16px;">
+      <button onclick="window.print()">🖨️ Print / Save as PDF</button>
+    </div>
+  </div>
+
+</div>
+
+<script>
+let items = [];
+
+function money(n){
+  const cur = document.getElementById('currency').value || '';
+  return cur + Number(n).toLocaleString('en-NG', {maximumFractionDigits:2});
+}
+
+function render(){
+  document.getElementById('pvBiz').textContent = document.getElementById('bizName').value;
+  document.getElementById('pvPhone').textContent = document.getElementById('bizPhone').value;
+  document.getElementById('pvClient').textContent = document.getElementById('clientName').value || '________';
+  document.getElementById('pvDate').textContent = document.getElementById('quoteDate').value || '________';
+
+  const tbody = document.getElementById('itemRows');
+  tbody.innerHTML = '';
+  let subtotal = 0;
+
+  items.forEach((it, i) => {
+    const line = it.price * it.qty;
+    subtotal += line;
+    const tr = document.createElement('tr');
+    tr.innerHTML = `
+      <td>${it.name}</td>
+      <td>${it.qty}</td>
+      <td>${money(it.price)}</td>
+      <td>${money(line)}</td>
+      <td class="no-print"><button class="danger" onclick="removeItem(${i})">✕</button></td>
+    `;
+    tbody.appendChild(tr);
+  });
+
+  const vat = subtotal * 0.075;
+  const grand = subtotal + vat;
+
+  document.getElementById('pvSubtotal').textContent = money(subtotal);
+  document.getElementById('pvVat').textContent = money(vat);
+  document.getElementById('pvGrand').textContent = money(grand);
+}
+
+function addItem(){
+  const sel = document.getElementById('productSelect');
+  const custom = document.getElementById('customItem').value.trim();
+  const price = Number(document.getElementById('unitPrice').value) || 0;
+  const qty = Number(document.getElementById('qty').value) || 1;
+
+  let name = custom || sel.options[sel.selectedIndex]?.text || 'Item';
+  if(!price && sel.value) name = sel.options[sel.selectedIndex].text;
+  if(!price && !sel.value && !custom) { alert('Choose a product or enter price'); return; }
+
+  items.push({ name, price, qty });
+  document.getElementById('customItem').value = '';
+  document.getElementById('unitPrice').value = '';
+  document.getElementById('qty').value = 1;
+  document.getElementById('productSelect').value = '';
+  render();
+}
+
+function removeItem(i){ items.splice(i,1); render(); }
+function resetQuote(){ items = []; render(); }
+
+// auto-fill price when product picked
+document.getElementById('productSelect').addEventListener('change', e => {
+  const opt = e.target.options[e.target.selectedIndex];
+  if(opt.dataset.price) document.getElementById('unitPrice').value = opt.dataset.price;
+});
+
+// set today's date
+document.getElementById('quoteDate').valueAsDate = new Date();
+
+// live re-render when business/client fields change
+['bizName','bizPhone','clientName','currency'].forEach(id =>
+  document.getElementById(id).addEventListener('input', render)
+);
+
+render();
+</script>
+</body>
+</html>
